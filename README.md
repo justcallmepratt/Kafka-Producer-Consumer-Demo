@@ -1,556 +1,283 @@
 # Kafka Producer & Consumer Demo
 
-A **12-Factor compliant**, **modular** Spring Boot application demonstrating Kafka producer and consumer functionality with PostgreSQL persistence and a modern micro frontend UI.
+Spring Boot + Apache Kafka demo: produce a record, consume it, store it in PostgreSQL. Live on justcallmepratt.dev.
 
-**Live demo:** [justcallmepratt.dev/projects/kafka](https://justcallmepratt.dev/projects/kafka) — send a record and watch it go through a real broker. How that deployment is put together: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+**Live demo:** [justcallmepratt.dev/projects/kafka](https://justcallmepratt.dev/projects/kafka)
 
 [![CI](https://github.com/justcallmepratt/Kafka-Producer-Consumer-Demo/actions/workflows/ci.yml/badge.svg)](https://github.com/justcallmepratt/Kafka-Producer-Consumer-Demo/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/justcallmepratt/Kafka-Producer-Consumer-Demo/actions/workflows/codeql.yml/badge.svg)](https://github.com/justcallmepratt/Kafka-Producer-Consumer-Demo/actions/workflows/codeql.yml)
 
-## 🏗️ Architecture
+<!-- TODO(screenshot): add a screenshot or GIF of https://justcallmepratt.dev/projects/kafka
+     showing a record being produced and appearing in the consumed list, saved under docs/
+     (for example docs/demo.png), and reference it here. -->
+> **TODO:** screenshot of the live demo goes here.
 
-This application uses a **Maven multi-module architecture** for clean separation of concerns:
+**What data flows through it:** only what visitors type into the demo — a short message
+and an optional key — plus the id, timestamp and topic the app adds. No accounts, no
+personal data is asked for. Records pass through a Kafka topic (kept by the broker for
+24 hours in the live deployment) and are stored in a PostgreSQL table until they are
+cleared. On the live site you only ever see the records produced from your own browser
+session.
 
-```
-demo-parent/
-├── demo-common/          # Domain models and repositories
-├── demo-kafka/           # Kafka configuration and services  
-├── demo-api/             # REST controllers and web config
-└── demo-app/             # Main executable application
-```
+## Contents
 
-📖 **See [MODULAR-ARCHITECTURE.md](MODULAR-ARCHITECTURE.md) for detailed module documentation**
+- [What and why](#what-and-why)
+- [Quick start](#quick-start)
+- [Architecture](#architecture)
+- [Key decisions](#key-decisions)
+- [Tech stack](#tech-stack)
+- [Run it locally](#run-it-locally)
+- [Testing and quality](#testing-and-quality)
+- [Data and services](#data-and-services)
+- [Where to look](#where-to-look)
+- [Limitations, lessons and what's next](#limitations-lessons-and-whats-next)
+- [Licence](#licence)
 
-## 🎯 12-Factor App Principles
+## What and why
 
-This application follows the [12-Factor App](https://12factor.net/) methodology:
+A small Spring Boot service that shows the whole Kafka round trip in one place: a REST
+call produces a record to a topic, a `@KafkaListener` consumer reads it back, the
+consumer stores it in PostgreSQL, and a second REST call returns what was stored. It
+exists to demonstrate the producer/consumer pattern with a real broker rather than a
+mock, and it backs the live demo on my site.
 
-1. **Codebase** - Single codebase tracked in Git
-2. **Dependencies** - Explicitly declared in `pom.xml`
-3. **Config** - All configuration via environment variables (no secrets in code)
-4. **Backing Services** - Kafka & PostgreSQL treated as attached resources
-5. **Build, Release, Run** - Separate stages with Docker support
-6. **Processes** - Stateless, share-nothing architecture
-7. **Port Binding** - Self-contained HTTP service via embedded Tomcat
-8. **Concurrency** - Scale out via multiple process instances
-9. **Disposability** - Fast startup and graceful shutdown
-10. **Dev/Prod Parity** - Same backing services and config pattern
-11. **Logs** - Streams to stdout (captured by container orchestration)
-12. **Admin Processes** - Use actuator endpoints for health checks
+**Status:** working and deployed. The live demo runs this repository's `main` branch on
+Railway behind the site's server-side relay. It is a personal demo project, not a
+library or a product: one topic, one partition, one consumer group, and no user
+accounts. Only the latest commit on `main` is supported ([SECURITY.md](SECURITY.md)).
 
-## 🎯 Features
+## Quick start
 
-### Backend (Spring Boot)
-- ✅ Kafka producer/consumer with Spring Kafka
-- ✅ PostgreSQL persistence with Spring Data JPA
-- ✅ RESTful API endpoints
-- ✅ Health checks via Spring Actuator
-- ✅ CORS support for Angular frontend
-- ✅ Environment-based configuration
-- ✅ Docker & Docker Compose ready
+Needs Docker and JDK 21. From the repository root:
 
-### Current Frontend (HTML)
-- Modern responsive UI
-- Real-time message display
-- Auto-refresh functionality
-
-### Ready for Angular Migration
-- ✅ CORS configured for `http://localhost:4200`
-- ✅ RESTful API with proper HTTP methods
-- ✅ JSON request/response format
-- ✅ Separation of concerns (backend API ready)
-
-## 📋 Prerequisites
-
-- Java 21
-- Docker & Docker Compose (for Kafka)
-- PostgreSQL (the bundled Docker Compose file starts one)
-- Maven (included via wrapper)
-- *Optional:* Angular CLI for frontend migration
-
-## 🚀 Quick Start
-
-### 1. Set Up Environment Variables
-
-Copy the example environment file:
 ```bash
-cp .env.example .env.dev
+docker compose up -d                                   # Kafka, ZooKeeper, PostgreSQL
+./mvnw -q install -DskipTests                          # build all four modules
+java -jar demo-app/target/demo-app-0.0.1-SNAPSHOT.jar  # start the app on :8080
 ```
 
-Edit `.env.dev` with your actual credentials:
-```bash
-# PostgreSQL (these are the defaults for the Docker Compose database)
-SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/postgres
-SPRING_DATASOURCE_USERNAME=postgres
-SPRING_DATASOURCE_PASSWORD=postgres
+No `.env` file is needed: the defaults in
+[`application.properties`](demo-app/src/main/resources/application.properties) point at
+the Compose services, and Hibernate creates the table on first start. In another
+terminal, produce a record:
 
-# Kafka (local or cloud)
-KAFKA_BOOTSTRAP_SERVERS=localhost:9092
-```
-
-### 2. Start Kafka
-
-Using Docker Compose:
-```bash
-docker compose up -d
-```
-
-### 3. Build Multi-Module Project
-
-**Build all modules:**
-```bash
-./mvnw clean install
-```
-
-**Or skip tests:**
-```bash
-./mvnw clean install -DskipTests
-```
-
-This will build all 4 modules in order:
-1. demo-common (models & repositories)
-2. demo-kafka (Kafka services)
-3. demo-api (REST controllers)
-4. demo-app (main application)
-
-### 4. Run the Application
-
-**Option A: Using Maven (Development)**
-```bash
-cd demo-app
-../mvnw spring-boot:run
-```
-
-**Option B: Using JAR (Production)**
-```bash
-# Load environment variables
-export $(cat .env.dev | grep -v '^#' | xargs)
-
-# Run executable JAR
-java -jar demo-app/target/demo-app-0.0.1-SNAPSHOT.jar
-```
-
-**Option C: All-in-One Commands**
-```bash
-# Quick start (assuming Kafka is running)
-export $(cat .env.dev | grep -v '^#' | xargs) && \
-./mvnw clean install -DskipTests && \
-java -jar demo-app/target/demo-app-0.0.1-SNAPSHOT.jar
-```
-
-### 5. Access the Application
-
-- **Web UI:** http://localhost:8080
-- **API Base:** http://localhost:8080/api/kafka
-- **Health Check:** http://localhost:8080/actuator/health
-- **API Docs:** http://localhost:8080/actuator
-
-## 📡 API Endpoints
-
-### Kafka Operations
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/api/kafka/produce` | Send message to Kafka |
-| GET | `/api/kafka/consume` | Get consumed messages (strings) |
-| GET | `/api/kafka/messages` | Get messages with metadata |
-| DELETE | `/api/kafka/consume` | Clear all messages |
-
-### Health & Monitoring
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/actuator/health` | Application health status |
-| GET | `/actuator/info` | Application information |
-| GET | `/actuator/metrics` | Application metrics |
-
-### Example API Usage
-
-**Send a message:**
 ```bash
 curl -X POST http://localhost:8080/api/kafka/produce \
   -H "Content-Type: application/json" \
   -d '{"message": "Hello Kafka!", "key": "test-key"}'
 ```
 
-**Get messages:**
-```bash
-curl http://localhost:8080/api/kafka/messages
+The app's log should then show the consumer picking it up and storing it:
+
+```text
+... - Consumed message: Hello Kafka! with key: test-key
+... - Message saved to the database: Message{id='...', content='Hello Kafka!', key='test-key', ...}
 ```
 
-## 🎨 Migrating to Angular Frontend
+and `curl http://localhost:8080/api/kafka/messages` returns it as JSON. There is also a
+bundled browser UI at <http://localhost:8080>.
 
-The backend is already configured for Angular integration. Here's how to create the Angular frontend:
+## Architecture
 
-### Step 1: Create Angular Project
-
-```bash
-ng new kafka-demo-ui
-cd kafka-demo-ui
+```mermaid
+flowchart LR
+    V["Visitor's browser"] -->|produce / read| S["Site relay<br/>justcallmepratt.dev"]
+    S -->|"POST /api/kafka/produce + X-Demo-Token"| P[KafkaProducerService]
+    P --> T[(Kafka topic<br/>demo-topic)]
+    T --> C["KafkaConsumerService<br/>@KafkaListener"]
+    C --> DB[(PostgreSQL<br/>kafka_demo_messages)]
+    DB -->|"GET /api/kafka/messages (newest 100)"| S
+    S -->|"only this session's records"| V
 ```
 
-### Step 2: Configure Angular Environment
+The application is a Maven multi-module build:
 
-Edit `src/environments/environment.ts`:
-```typescript
-export const environment = {
-  production: false,
-  apiUrl: 'http://localhost:8080/api/kafka'
-};
-```
-
-### Step 3: Create Service
-
-```bash
-ng generate service services/kafka
-```
-
-`kafka.service.ts`:
-```typescript
-import { Injectable } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-import { Observable } from 'rxjs';
-import { environment } from '../../environments/environment';
-
-export interface Message {
-  id: string;
-  content: string;
-  key: string;
-  timestamp: string;
-  topic: string;
-}
-
-@Injectable({
-  providedIn: 'root'
-})
-export class KafkaService {
-  private apiUrl = environment.apiUrl;
-
-  constructor(private http: HttpClient) {}
-
-  sendMessage(message: string, key?: string): Observable<any> {
-    return this.http.post(`${this.apiUrl}/produce`, { message, key });
-  }
-
-  getMessages(): Observable<Message[]> {
-    return this.http.get<Message[]>(`${this.apiUrl}/messages`);
-  }
-
-  clearMessages(): Observable<any> {
-    return this.http.delete(`${this.apiUrl}/consume`);
-  }
-}
-```
-
-### Step 4: Run Angular App
-
-```bash
-ng serve
-```
-
-Angular will run on `http://localhost:4200` with full API access (CORS already configured).
-
-### Benefits of Angular Frontend
-
-- ✅ TypeScript type safety
-- ✅ Component-based architecture
-- ✅ RxJS for reactive programming
-- ✅ Better state management
-- ✅ Built-in routing
-- ✅ Production build optimization
-
-## 🌍 Environment Variables Reference
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `APP_NAME` | demo | Application name |
-| `PORT` | 8080 | Server port (12-Factor: Port binding) |
-| `SPRING_DATASOURCE_URL` | jdbc:postgresql://localhost:5432/postgres | PostgreSQL JDBC URL |
-| `SPRING_DATASOURCE_USERNAME` | postgres | Database user |
-| `SPRING_DATASOURCE_PASSWORD` | postgres | Database password |
-| `DB_POOL_SIZE` | 2 | Maximum database connections |
-| `DB_SCHEMA` | public | Schema that holds the table |
-| `JPA_DDL_AUTO` | update | `update` creates the `kafka_demo_messages` table; use `validate` when you create it yourself |
-| `DEMO_API_TOKEN` | - | Optional shared secret for `/api/**` (see Deploying to Railway) |
-| `KAFKA_BOOTSTRAP_SERVERS` | localhost:9092 | Kafka broker addresses |
-| `KAFKA_CONSUMER_GROUP_ID` | demo-group | Consumer group ID |
-| `KAFKA_TOPIC_NAME` | demo-topic | Kafka topic name |
-| `CORS_ALLOWED_ORIGINS` | localhost:4200,* | Allowed CORS origins |
-| `LOG_LEVEL` | INFO | Application log level |
-| `SPRING_PROFILES_ACTIVE` | - | Active Spring profile (dev/prod) |
-
-## 🚂 Deploying to Railway
-
-Three pieces: this app and a Kafka broker as two services in one Railway project, plus
-a PostgreSQL database (a Supabase free project works).
-
-### 1. Broker service
-
-New service → Docker image `apache/kafka:3.9.1` (single node, KRaft, no ZooKeeper).
-Name the service `kafka`: the name becomes its private hostname. Do **not** give it a
-public domain; only the app talks to it, over Railway's private network.
-
-Attach a volume mounted at `/var/lib/kafka/data` and set these variables:
-
-| Variable | Value |
+| Module | Holds |
 |---|---|
-| `KAFKA_NODE_ID` | `1` |
-| `KAFKA_PROCESS_ROLES` | `broker,controller` |
-| `KAFKA_LISTENERS` | `PLAINTEXT://:9092,CONTROLLER://:9093` |
-| `KAFKA_ADVERTISED_LISTENERS` | `PLAINTEXT://kafka.railway.internal:9092` |
-| `KAFKA_LISTENER_SECURITY_PROTOCOL_MAP` | `PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT` |
-| `KAFKA_CONTROLLER_LISTENER_NAMES` | `CONTROLLER` |
-| `KAFKA_CONTROLLER_QUORUM_VOTERS` | `1@localhost:9093` |
-| `KAFKA_INTER_BROKER_LISTENER_NAME` | `PLAINTEXT` |
-| `KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR` | `1` |
-| `KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR` | `1` |
-| `KAFKA_TRANSACTION_STATE_LOG_MIN_ISR` | `1` |
-| `KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS` | `0` |
-| `KAFKA_LOG_DIRS` | `/var/lib/kafka/data/logs` (a subfolder: the volume root holds `lost+found`, which Kafka rejects) |
-| `KAFKA_LOG_RETENTION_HOURS` | `24` |
-| `KAFKA_LOG_RETENTION_BYTES` | `104857600` |
-| `KAFKA_HEAP_OPTS` | `-Xms256m -Xmx256m` |
-| `CLUSTER_ID` | any fixed 22-character base64 id, e.g. from `kafka-storage.sh random-uuid` |
-| `RAILWAY_RUN_UID` | `0` (Railway volumes are mounted as root; the image runs as a non-root user) |
+| `demo-common` | The `Message` JPA entity and its repository |
+| `demo-kafka` | Topic creation, producer and consumer services |
+| `demo-api` | The REST controller, CORS config and the optional API-token filter |
+| `demo-app` | The executable Spring Boot app, its properties and the bundled static UI |
 
-### 2. App service
+Deeper reading: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) (production layout, edge cases,
+and the Railway setup) and [docs/MODULAR-ARCHITECTURE.md](docs/MODULAR-ARCHITECTURE.md)
+(module structure). The site side of the demo lives in the
+[personal-web-app](https://github.com/justcallmepratt/personal-web-app) repo under
+`apps/kafka`.
 
-New service from this repository. [`railway.toml`](railway.toml) supplies the Dockerfile
-build, the `/actuator/health` check and a capped JVM heap. Generate a public domain for
-it and set:
+## Key decisions
 
-| Variable | Value |
-|---|---|
-| `SPRING_PROFILES_ACTIVE` | `prod` |
-| `KAFKA_BOOTSTRAP_SERVERS` | `kafka.railway.internal:9092` |
-| `KAFKA_TOPIC_NAME` | `demo-topic` |
-| `KAFKA_CONSUMER_GROUP_ID` | `demo-group` |
-| `SPRING_DATASOURCE_URL` | `jdbc:postgresql://<host>:5432/postgres?sslmode=require` |
-| `SPRING_DATASOURCE_USERNAME` | the database user |
-| `SPRING_DATASOURCE_PASSWORD` | the database password |
-| `DB_POOL_SIZE` | `2` |
-| `JPA_DDL_AUTO` | `validate` (see the table below) |
-| `DB_SCHEMA` | `kafka_demo` |
-| `DEMO_API_TOKEN` | `openssl rand -hex 32` |
-| `CORS_ALLOWED_ORIGINS` | the site that calls the API, if a browser calls it directly |
+There is no `docs/decisions/` folder yet, so each decision is stated here in one line.
 
-**Supabase:** use the **Session pooler** host and username from Connect (the direct
-host is IPv6-only on the free plan). Supabase serves every table in the `public` schema
-over its REST API, so keep this table out of it: create it yourself in a schema of its
-own and point the app there with `DB_SCHEMA`.
+1. **The browser never calls this API.** The site's server-side relay holds the shared
+   `DEMO_API_TOKEN`, validates input, rate-limits, and scopes records to a browser
+   session; the API itself has no accounts ([SECURITY.md](SECURITY.md)).
+2. **Consumed records are stored in PostgreSQL, in a schema of their own.** The store
+   moved from MongoDB to Postgres; on Supabase the table sits outside the API-exposed
+   `public` schema and the app runs with `JPA_DDL_AUTO=validate`.
+3. **A single-node KRaft broker with no public address.** In production Kafka runs as a
+   private Railway service (`apache/kafka`, no ZooKeeper), reachable only by the app, so
+   it runs without broker authentication.
 
-```sql
-create schema if not exists kafka_demo;
-create table kafka_demo.kafka_demo_messages (
-  id          varchar(36)  primary key,
-  content     text         not null,
-  message_key varchar(512),
-  created_at  timestamp(6) not null,
-  topic       varchar(255)
-);
-create index kafka_demo_messages_created_at_idx on kafka_demo.kafka_demo_messages (created_at);
-alter table kafka_demo.kafka_demo_messages enable row level security;
-```
+## Tech stack
 
-### 3. The API token
+| Choice | Version | Why |
+|---|---|---|
+| Java | 21 | The LTS release CI builds and tests on |
+| Spring Boot | 4.1.2 (parent POM) | Auto-configures Kafka, JPA, web and Actuator from properties |
+| Spring for Apache Kafka | managed by Spring Boot 4.1.2 | `KafkaTemplate` and `@KafkaListener` without hand-written client loops |
+| Spring Data JPA + Hibernate | managed by Spring Boot 4.1.2 | Stores consumed records with a repository interface |
+| PostgreSQL | 16 (`postgres:16-alpine` locally) | Durable store for consumed records; Supabase in production |
+| Apache Kafka (local) | `confluentinc/cp-kafka:7.5.0` + ZooKeeper 7.5.0 | Bundled in `docker-compose.yml` for local runs |
+| Apache Kafka (production) | `apache/kafka:3.9.1` | Single-node KRaft broker, no ZooKeeper to run |
+| H2 | managed by Spring Boot 4.1.2 | In-memory database so tests need no broker or Postgres |
+| Maven | 3.10.1 via wrapper 3.3.4 | Multi-module build; `./mvnw` needs no local Maven |
+| Docker | `maven:3.9-eclipse-temurin-26` build, `eclipse-temurin:26-jre-alpine` run | Two-stage image used by Railway |
 
-With `DEMO_API_TOKEN` set, every `/api/**` request must send the same value in an
-`X-Demo-Token` header or it gets a 401. That is what stops strangers from producing
-records or calling `DELETE /api/kafka/consume` on a public URL. It is meant for a trusted
-server calling the API; the bundled HTML UI cannot send the header, so it only works
-where the token is unset (local development).
+## Run it locally
+
+**Prerequisites:** JDK 21, Docker with Compose. Maven is not needed (`./mvnw`). There is
+no Makefile; the commands are below.
+
+**Configuration.** Everything is read from environment variables with local defaults,
+so a plain local run needs none. [`.env.example`](.env.example) lists every variable
+with production-style placeholders. To override something locally:
 
 ```bash
-curl -H "X-Demo-Token: $DEMO_API_TOKEN" https://<app-domain>/api/kafka/messages
+cp .env.example .env.dev     # edit the values; .env* files are gitignored
+export $(grep -v '^#' .env.dev | xargs)
 ```
 
-## 🏭 Production Deployment
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `8080` | HTTP port |
+| `SPRING_DATASOURCE_URL` | `jdbc:postgresql://localhost:5432/postgres` | PostgreSQL JDBC URL |
+| `SPRING_DATASOURCE_USERNAME` / `_PASSWORD` | `postgres` / `postgres` | Database credentials (Compose defaults) |
+| `DB_POOL_SIZE` | `2` | Max database connections |
+| `DB_SCHEMA` | `public` | Schema that holds `kafka_demo_messages` |
+| `JPA_DDL_AUTO` | `update` | `update` creates the table; `validate` when you create it yourself |
+| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Broker address |
+| `KAFKA_TOPIC_NAME` | `demo-topic` | Topic (created on start, 1 partition) |
+| `KAFKA_CONSUMER_GROUP_ID` | `demo-group` | Consumer group |
+| `KAFKA_AUTO_OFFSET_RESET` | `earliest` | Where a new consumer group starts |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:4200,http://localhost:3000,http://localhost:8080` | Origins allowed to call `/api/**` |
+| `DEMO_API_TOKEN` | unset | If set, `/api/**` requires it in `X-Demo-Token` |
+| `LOG_LEVEL` / `APP_LOG_LEVEL` | `INFO` / `DEBUG` | Root and `com.example.demo` log levels |
+| `SPRING_PROFILES_ACTIVE` | unset | `dev` or `prod` overrides |
 
-### Cloud-Native Deployment (12-Factor)
-
-**Deploy to Cloud Platform (Heroku, Cloud Foundry, etc.)**
+**Build and run:**
 
 ```bash
-# Set environment variables in your cloud platform
-# Build the application
-./mvnw clean package
-
-# Deploy (platform specific)
-# The app binds to $PORT automatically
+docker compose up -d                          # start Kafka, ZooKeeper and PostgreSQL
+./mvnw clean install                          # build and test all modules
+java -jar demo-app/target/demo-app-0.0.1-SNAPSHOT.jar
+# or: SPRING_PROFILES_ACTIVE=dev java -jar demo-app/target/demo-app-0.0.1-SNAPSHOT.jar
+docker build -t kafka-demo .                  # the production image
 ```
 
-### Kubernetes Deployment
+**Endpoints:**
 
-```yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: kafka-demo
-spec:
-  replicas: 3  # Scale horizontally
-  template:
-    spec:
-      containers:
-      - name: kafka-demo
-        image: your-registry/kafka-demo:latest
-        ports:
-        - containerPort: 8080
-        env:
-        - name: SPRING_DATASOURCE_PASSWORD
-          valueFrom:
-            secretKeyRef:
-              name: postgres-secret
-              key: uri
-        - name: KAFKA_BOOTSTRAP_SERVERS
-          value: "kafka-service:9092"
-```
+| Method | Path | Does |
+|---|---|---|
+| `POST` | `/api/kafka/produce` | Body `{"message": "...", "key": "..."}`; key optional |
+| `GET` | `/api/kafka/messages` | Newest 100 stored records with id, key, timestamp and topic |
+| `GET` | `/api/kafka/consume` | Newest 100 stored records, content only |
+| `DELETE` | `/api/kafka/consume` | Deletes every stored record |
+| `GET` | `/actuator/health` | Health, including Kafka and the database |
 
-## 📊 Monitoring & Observability
-
-Access Spring Boot Actuator endpoints:
+## Testing and quality
 
 ```bash
-# Health check
-curl http://localhost:8080/actuator/health
-
-# Kafka health
-curl http://localhost:8080/actuator/health/kafka
-
-# Database health
-curl http://localhost:8080/actuator/health/db
-
-# Metrics
-curl http://localhost:8080/actuator/metrics
-```
-
-## 🔒 Security Best Practices
-
-1. **Never commit `.env` files** - Already in `.gitignore`
-2. **Use secrets management** - Vault, AWS Secrets Manager, etc.
-3. **Rotate credentials regularly** - database and Kafka passwords
-4. **Use HTTPS in production** - Configure SSL/TLS
-5. **Restrict CORS origins** - Set specific domains in production
-6. **Enable authentication** - Add Spring Security if needed
-
-## 🏗️ Project Structure
-
-```
-src/main/java/com/example/demo/
-├── DemoApplication.java              # Main application class
-├── config/
-│   ├── KafkaTopicConfig.java        # Kafka topic auto-creation
-│   └── CorsConfig.java              # CORS for Angular
-├── controller/
-│   └── KafkaController.java         # REST API endpoints
-├── model/
-│   └── Message.java                 # JPA entity      
-├── repository/
-│   └── MessageRepository.java       # JPA repository    
-└── service/
-    ├── KafkaProducerService.java    # Message producer
-    └── KafkaConsumerService.java    # Message consumer
-
-src/main/resources/
-├── application.properties            # Base configuration
-├── application-dev.properties        # Development overrides
-└── application-prod.properties       # Production overrides
-```
-
-## 🧪 Testing
-
-```bash
-# Run all tests
-./mvnw test
-
-# Run with coverage
 ./mvnw verify
-
-# Test the API manually
-curl -X POST http://localhost:8080/api/kafka/produce \
-  -H "Content-Type: application/json" \
-  -d '{"message": "Test message"}'
 ```
 
-## 🐛 Troubleshooting
+- **Tests** run against in-memory H2, so no broker or database is needed.
+  [`DemoApplicationTests`](demo-app/src/test/java/com/example/demo/DemoApplicationTests.java)
+  checks that the context loads and that the repository stores, orders (newest first,
+  at most 100) and clears records.
+  [`DemoTokenFilterTest`](demo-api/src/test/java/com/example/demo/api/config/DemoTokenFilterTest.java)
+  covers the API token: open when unset, 401 on a missing, wrong or partial token, and
+  no token echoed in the rejection.
+- **Not tested:** the produce → consume path against a broker. `spring-kafka-test` is a
+  dependency of `demo-kafka`, but no test uses an embedded broker yet. No coverage tool
+  is configured.
+- **CI** ([`ci.yml`](.github/workflows/ci.yml)) runs `mvn -B verify` on JDK 21 for every
+  push and pull request to `main`.
+- **CodeQL** ([`codeql.yml`](.github/workflows/codeql.yml)) scans the Java code and the
+  static JavaScript on pushes, pull requests and weekly.
+- **Dependabot** ([`dependabot.yml`](.github/dependabot.yml)) opens weekly updates for
+  Maven, GitHub Actions and the Docker base images.
 
-**Kafka Connection Error:**
-- Ensure Kafka is running: `docker-compose ps`
-- Check logs: `docker-compose logs kafka`
-- Verify `KAFKA_BOOTSTRAP_SERVERS` in `.env.dev`
+There are no measured performance numbers for this project; see the limitations below.
 
-**Database Connection Error:**
-- Verify `SPRING_DATASOURCE_*` in `.env.dev`
-- Check the database is running (`docker compose ps`)
-- With `JPA_DDL_AUTO=validate`, make sure the `kafka_demo_messages` table exists
+## Data and services
 
-**CORS Issues with Angular:**
-- Verify `CORS_ALLOWED_ORIGINS` includes `http://localhost:4200`
-- Check browser console for specific CORS errors
-- Ensure Angular runs on port 4200
+| Service | Used for | Notes |
+|---|---|---|
+| [Railway](https://railway.com) | Runs the app (from this repo's `Dockerfile` and [`railway.toml`](railway.toml)) and the Kafka broker | Two always-on services; Railway bills for memory, so both heaps are capped at 256 MB. Broker retention is 24 hours / 100 MB |
+| [Supabase](https://supabase.com) PostgreSQL | Stores consumed records in `kafka_demo.kafka_demo_messages` | Free plan; it pauses a project after about a week without database activity, which takes the demo's reads down |
+| [Vercel](https://vercel.com) | Hosts the site and the relay (`apps/kafka` in personal-web-app) | The relay holds the API token and is the only public entry point |
 
-**Environment Variables Not Loading:**
-- On Mac/Linux: `export $(cat .env.dev | grep -v '^#' | xargs)`
-- On Windows: Use `.env.dev` contents to set variables manually
-- Or use Spring profile: `SPRING_PROFILES_ACTIVE=dev ./mvnw spring-boot:run`
+The full production setup, every variable, the table SQL and the edge cases are in
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Exposure rules and secrets handling are in
+[SECURITY.md](SECURITY.md).
 
-## 📚 Documentation
+## Where to look
 
-Detailed documentation is available in the [`docs/`](docs/) directory:
+| Feature | Source |
+|---|---|
+| Producing a record | [`KafkaProducerService.java`](demo-kafka/src/main/java/com/example/demo/kafka/service/KafkaProducerService.java) |
+| Consuming and storing a record | [`KafkaConsumerService.java`](demo-kafka/src/main/java/com/example/demo/kafka/service/KafkaConsumerService.java) |
+| Topic creation | [`KafkaTopicConfig.java`](demo-kafka/src/main/java/com/example/demo/kafka/config/KafkaTopicConfig.java) |
+| REST endpoints | [`KafkaController.java`](demo-api/src/main/java/com/example/demo/api/controller/KafkaController.java) |
+| API token check | [`DemoTokenFilter.java`](demo-api/src/main/java/com/example/demo/api/config/DemoTokenFilter.java) |
+| CORS | [`CorsConfig.java`](demo-api/src/main/java/com/example/demo/api/config/CorsConfig.java) |
+| Stored record and table | [`Message.java`](demo-common/src/main/java/com/example/demo/common/model/Message.java), [`MessageRepository.java`](demo-common/src/main/java/com/example/demo/common/repository/MessageRepository.java) |
+| Configuration and profiles | [`demo-app/src/main/resources/`](demo-app/src/main/resources/) |
+| Bundled browser UI | [`demo-app/src/main/resources/static/`](demo-app/src/main/resources/static/) |
+| Local services | [`docker-compose.yml`](docker-compose.yml) |
+| Container and deploy | [`Dockerfile`](Dockerfile), [`railway.toml`](railway.toml) |
 
-- **[Documentation Index](docs/DOCUMENTATION-INDEX.md)** - Complete documentation navigator
-- **[Module Architecture](docs/MODULAR-ARCHITECTURE.md)** - Multi-module structure guide
-- **[12-Factor Compliance](docs/12-FACTOR-COMPLIANCE.md)** - Cloud-native best practices
-- **[Micro Frontend](docs/MICRO-FRONTEND.md)** - Frontend architecture guide
-- **[Angular Migration](docs/ANGULAR_MIGRATION.md)** - Angular setup and migration
-- **[Refactoring Summary](docs/REFACTORING-SUMMARY.md)** - Detailed refactoring changelog
-- **[DEPLOYMENT.md](docs/DEPLOYMENT.md)** - Production architecture and edge cases
-- **[SECURITY.md](SECURITY.md)** - Exposure rules, secrets and vulnerability reporting
+## Limitations, lessons and what's next
 
-## 📚 Technologies Used
+**Limitations**
 
-### Architecture
-- **Maven Multi-Module** - Modular project structure (4 modules)
-- **12-Factor App** - Cloud-native best practices
-- **Micro Frontend** - Independent, composable UI modules
+- `POST /api/kafka/produce` answers "sent successfully" as soon as the send is queued;
+  a broker failure after that only shows up in the log.
+- If the database is down, a consumed record is retried a few times by Spring Kafka's
+  default error handler and then skipped. There is no dead-letter topic.
+- One topic, one partition, one consumer group. Nothing here shows partitioning,
+  ordering across partitions or consumer scaling.
+- Stored records have no retention: they stay until `DELETE /api/kafka/consume`, which
+  removes everyone's records. Only the newest 100 are returned.
+- No performance measurements exist.
+- The bundled static UI cannot send `X-Demo-Token`, so it only works where the token is
+  unset (local development).
+- Local and production brokers differ: ZooKeeper-based `cp-kafka` 7.5.0 locally, KRaft
+  `apache/kafka` 3.9.1 in production. CI builds on JDK 21 while the Docker image builds
+  and runs on JDK 26.
+- Some older documents in `docs/` (for example `12-FACTOR-COMPLIANCE.md` and
+  `REFACTORING-SUMMARY.md`) predate the move to PostgreSQL and still mention MongoDB.
 
-### Backend
-- **Spring Boot 4.0.2** - Application framework
-- **Spring Kafka** - Kafka integration
-- **Spring Data JPA** - PostgreSQL persistence
-- **Spring Actuator** - Health checks and monitoring
-- **Apache Kafka** - Message streaming
-- **PostgreSQL** - Database
-- **Docker** - Containerization
-- **Maven** - Build tool
+**What I learned** (from building and deploying it)
 
-## 🤝 Contributing
+- A public demo API without accounts needs a trusted relay in front of it; a shared
+  token alone is not enough if the browser holds it.
+- Supabase serves the `public` schema over its REST API, so a table that should not be
+  public belongs in its own schema.
+- Running Kafka on a platform volume has sharp edges: the volume root's `lost+found`
+  breaks `log.dirs`, and volumes are mounted as root.
+- An always-on consumer cannot sleep, so memory caps matter more than CPU for cost.
 
-1. Fork the repository
-2. Create a feature branch: `git checkout -b feature/amazing-feature`
-3. Commit changes: `git commit -m 'Add amazing feature'`
-4. Push to branch: `git push origin feature/amazing-feature`
-5. Open a Pull Request
+**What's next** (candidates, not commitments)
 
-## 📄 License
+- An integration test of produce → consume → store with an embedded or Testcontainers
+  broker.
+- A dead-letter topic for records that fail to store.
+- Report a failed send to the caller instead of always answering 200.
+- Bring the local Compose broker in line with production (KRaft `apache/kafka`).
+- Refresh or retire the `docs/` pages that still describe MongoDB.
 
-This project is open source and available under the MIT License.
+## Licence
 
-## 🔗 Useful Links
-
-- [12-Factor App Methodology](https://12factor.net/)
-- [Spring Boot Documentation](https://spring.io/projects/spring-boot)
-- [Apache Kafka Documentation](https://kafka.apache.org/documentation/)
-- [PostgreSQL](https://www.postgresql.org/)
-- [Angular Documentation](https://angular.io/docs)
-- [Docker Documentation](https://docs.docker.com/)
-
-## 📞 Support
-
-For issues and questions:
-- Open an issue on GitHub
-- Check existing documentation
-- Review application logs: `./mvnw spring-boot:run`
-
----
-
-Built with ❤️ following 12-Factor App principles
+No licence file yet. Until one is added, the default copyright rules apply.
