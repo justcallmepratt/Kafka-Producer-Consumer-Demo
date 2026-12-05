@@ -6,6 +6,7 @@ Spring Boot + Apache Kafka demo: produce a record, consume it, store it in Postg
 
 [![CI](https://github.com/justcallmepratt/Kafka-Producer-Consumer-Demo/actions/workflows/ci.yml/badge.svg)](https://github.com/justcallmepratt/Kafka-Producer-Consumer-Demo/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/justcallmepratt/Kafka-Producer-Consumer-Demo/actions/workflows/codeql.yml/badge.svg)](https://github.com/justcallmepratt/Kafka-Producer-Consumer-Demo/actions/workflows/codeql.yml)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
 <!-- TODO(screenshot): add a screenshot or GIF of https://justcallmepratt.dev/projects/kafka
      showing a record being produced and appearing in the consumed list, saved under docs/
@@ -280,4 +281,4 @@ The full production setup, every variable, the table SQL and the edge cases are 
 
 ## Licence
 
-No licence file yet. Until one is added, the default copyright rules apply.
+MIT. See [LICENSE](LICENSE).
